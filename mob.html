@@ -64,7 +64,7 @@
 
     html {
       -webkit-text-size-adjust: 100%;
-      scroll-padding-top: 170px;
+      scroll-padding-top: 120px;
     }
 
     body {
@@ -159,11 +159,11 @@
       border-color: var(--accent);
     }
 
-    .chips.sub { margin-top: 4px; }
-    .chips.sub .chip {
-      min-height: 34px;
-      font-size: 0.85rem;
-      border-radius: 8px;
+    .chip-sep {
+      flex: none;
+      width: 1px;
+      margin: 6px 0;
+      background: var(--line);
     }
 
     .chip small {
@@ -191,6 +191,23 @@
     }
 
     /* ---------- Word list ---------- */
+    .sechead {
+      position: relative;
+      margin: 28px 2px 0;
+      padding: 10px 14px;
+      font: 700 1.1rem system-ui, sans-serif;
+      color: var(--on-accent);
+      background: var(--accent);
+      border-radius: 10px;
+    }
+
+    .sechead small {
+      margin-left: 8px;
+      font-weight: 400;
+      font-size: 0.8rem;
+      opacity: 0.85;
+    }
+
     .tierhead {
       margin: 20px 2px 8px;
       font: 600 1.05rem Georgia, serif;
@@ -430,7 +447,6 @@
       <button id="sync" type="button" aria-label="Move progress between devices">⇅</button>
     </div>
     <div class="chips" id="chips" role="group" aria-label="Usage tier"></div>
-    <div class="chips sub" id="exchips" role="group" aria-label="Examples"></div>
     <div class="meta">
       <span id="count"></span>
       <button id="fold" type="button">Collapse all</button>
@@ -4075,6 +4091,8 @@
     let results = [];      // words matching the current tab, tier and search
     let shown = 0;         // how many of `results` are in the DOM
     let lastTier = 0;      // used to insert tier headings while appending
+    let lastEx = -1;       // used to insert With/No example headings while appending
+    let secCount = [0, 0]; // words with / without example in the current list
     let expanded = true;   // words open by default; the button above the list toggles all
 
     // Pre-build a lowercase search string for every word.
@@ -4123,39 +4141,32 @@
         </button>`).join("");
     }
 
+    // One row: All | With example | No example | tiers.
+    // "All" is pressed only when no filter is on; tapping it clears every filter.
     function renderChips() {
       const perTier = {};
+      const perEx = { 1: 0, 2: 0 };
       let all = 0;
       D.forEach((e) => {
-        if (inTab(e) && exOk(e)) { perTier[e.t] = (perTier[e.t] || 0) + 1; all++; }
+        if (!inTab(e)) return;
+        all++;
+        if (!tier || e.t === tier) perEx[hasEx(e) ? 1 : 2]++;
+        if (exOk(e)) perTier[e.t] = (perTier[e.t] || 0) + 1;
       });
 
-      const items = [[0, "All", all]].concat(
-        [1, 2, 3, 4, 5].map((t) => [t, TIERS[t][0], perTier[t] || 0])
-      );
+      const chip = (attr, label, count, pressed) => `
+        <button class="chip" ${attr} aria-pressed="${pressed}">
+          ${label}<small>${count}</small>
+        </button>`;
 
       const scroll = $("chips").scrollLeft; // keep the row where the user left it
-      $("chips").innerHTML = items.map(([t, label, count]) => `
-        <button class="chip" data-t="${t}" aria-pressed="${t === tier}">
-          ${label}<small>${count}</small>
-        </button>`).join("");
+      $("chips").innerHTML =
+        chip('data-all="1"', "All", all, !tier && !exMode) +
+        chip('data-m="1"', "With example", perEx[1], exMode === 1) +
+        chip('data-m="2"', "No example", perEx[2], exMode === 2) +
+        '<span class="chip-sep" aria-hidden="true"></span>' +
+        [1, 2, 3, 4, 5].map((t) => chip(`data-t="${t}"`, TIERS[t][0], perTier[t] || 0, t === tier)).join("");
       $("chips").scrollLeft = scroll;
-      renderExChips();
-    }
-
-    // Second chip row: all words / words with an example / words without one.
-    function renderExChips() {
-      const n = { 0: 0, 1: 0, 2: 0 };
-      D.forEach((e) => {
-        if (!inTab(e) || (tier && e.t !== tier)) return;
-        n[0]++;
-        n[hasEx(e) ? 1 : 2]++;
-      });
-      const items = [[0, "All"], [1, "With example"], [2, "No example"]];
-      $("exchips").innerHTML = items.map(([m, label]) => `
-        <button class="chip" data-m="${m}" aria-pressed="${m === exMode}">
-          ${label}<small>${n[m]}</small>
-        </button>`).join("");
     }
 
     function senseHtml(s) {
@@ -4200,6 +4211,15 @@
 
       let html = "";
       results.slice(shown, shown + PAGE).forEach((e) => {
+        // In the "All" view, split the list into With example / No example sections.
+        if (!query && !exMode && +hasEx(e) !== lastEx) {
+          lastEx = +hasEx(e);
+          lastTier = 0; // tier headings start again inside each section
+          html += `
+            <div class="sechead">
+              ${lastEx ? "With example" : "No example"}
+            </div>`;
+        }
         if (!query && e.t !== lastTier) {
           lastTier = e.t;
           html += `
@@ -4246,11 +4266,19 @@
         results.sort((a, b) => (starts(b) - starts(a)) || (a.r - b.r));
       }
 
+      // All view without a search: words with an example first, then those without.
+      if (!query && !exMode) {
+        results.sort((a, b) => (hasEx(b) - hasEx(a)) || (a.r - b.r));
+      }
+      secCount = [0, 0];
+      results.forEach((e) => { secCount[+hasEx(e)]++; });
+
       $("count").textContent = results.length + " words";
       $("list").innerHTML = results.length ? "" : `<p class="empty">${EMPTY[tab]}</p>`;
       $("end").textContent = "";
       shown = 0;
       lastTier = 0;
+      lastEx = -1;
       showMore();
     }
 
@@ -4261,16 +4289,9 @@
     $("chips").addEventListener("click", (ev) => {
       const btn = ev.target.closest(".chip");
       if (!btn) return;
-      tier = +btn.dataset.t;
-      renderChips();
-      renderList();
-      scrollTo(0, 0);
-    });
-
-    $("exchips").addEventListener("click", (ev) => {
-      const btn = ev.target.closest(".chip");
-      if (!btn) return;
-      exMode = +btn.dataset.m;
+      if (btn.dataset.all) { tier = 0; exMode = 0; }
+      else if (btn.dataset.m) exMode = exMode === +btn.dataset.m ? 0 : +btn.dataset.m;
+      else tier = tier === +btn.dataset.t ? 0 : +btn.dataset.t;
       renderChips();
       renderList();
       scrollTo(0, 0);
@@ -4281,6 +4302,7 @@
       if (!btn) return;
       tab = btn.dataset.k;
       tier = 0;
+      exMode = 0;
       renderTabs();
       renderChips();
       renderList();
@@ -4307,12 +4329,17 @@
       saveStatus();
 
       // Remove the card, and its tier heading if that heading is now empty.
+      const isHead = (el) => el && (el.classList.contains("tierhead") || el.classList.contains("sechead"));
       const prev = card.previousElementSibling;
       const next = card.nextElementSibling;
       card.remove();
-      if (prev && prev.classList.contains("tierhead") &&
-          (!next || next.classList.contains("tierhead"))) {
+      if (prev && prev.classList.contains("tierhead") && (!next || isHead(next))) {
+        const before = prev.previousElementSibling;
         prev.remove();
+        // A section heading left with nothing under it goes too.
+        if (before && before.classList.contains("sechead") && (!next || isHead(next))) {
+          before.remove();
+        }
       }
 
       const i = results.findIndex((x) => x.r === rank);
