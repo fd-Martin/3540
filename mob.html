@@ -64,7 +64,7 @@
 
     html {
       -webkit-text-size-adjust: 100%;
-      scroll-padding-top: 120px;
+      scroll-padding-top: 170px;
     }
 
     body {
@@ -157,6 +157,13 @@
       color: var(--on-accent);
       background: var(--accent);
       border-color: var(--accent);
+    }
+
+    .chips.sub { margin-top: 4px; }
+    .chips.sub .chip {
+      min-height: 34px;
+      font-size: 0.85rem;
+      border-radius: 8px;
     }
 
     .chip small {
@@ -423,6 +430,7 @@
       <button id="sync" type="button" aria-label="Move progress between devices">⇅</button>
     </div>
     <div class="chips" id="chips" role="group" aria-label="Usage tier"></div>
+    <div class="chips sub" id="exchips" role="group" aria-label="Examples"></div>
     <div class="meta">
       <span id="count"></span>
       <button id="fold" type="button">Collapse all</button>
@@ -4062,6 +4070,7 @@
 
     let tab = "learn";
     let tier = 0;          // 0 = all tiers
+    let exMode = 0;        // 0 = all words, 1 = with example, 2 = without example
     let query = "";
     let results = [];      // words matching the current tab, tier and search
     let shown = 0;         // how many of `results` are in the DOM
@@ -4072,6 +4081,10 @@
     D.forEach((e) => {
       e.k = (e.w + " " + e.bn + " " + e.s.map((s) => s.en + " " + s.bn).join(" ")).toLowerCase();
     });
+
+    // A word "has an example" if any of its senses has at least one example sentence.
+    const hasEx = (e) => e.s.some((s) => s.ex.length > 0);
+    const exOk = (e) => !exMode || (exMode === 1) === hasEx(e);
 
     const inTab = (e) => (tab === "learn" ? !status[e.r] : status[e.r] === tab);
 
@@ -4114,7 +4127,7 @@
       const perTier = {};
       let all = 0;
       D.forEach((e) => {
-        if (inTab(e)) { perTier[e.t] = (perTier[e.t] || 0) + 1; all++; }
+        if (inTab(e) && exOk(e)) { perTier[e.t] = (perTier[e.t] || 0) + 1; all++; }
       });
 
       const items = [[0, "All", all]].concat(
@@ -4127,6 +4140,22 @@
           ${label}<small>${count}</small>
         </button>`).join("");
       $("chips").scrollLeft = scroll;
+      renderExChips();
+    }
+
+    // Second chip row: all words / words with an example / words without one.
+    function renderExChips() {
+      const n = { 0: 0, 1: 0, 2: 0 };
+      D.forEach((e) => {
+        if (!inTab(e) || (tier && e.t !== tier)) return;
+        n[0]++;
+        n[hasEx(e) ? 1 : 2]++;
+      });
+      const items = [[0, "All"], [1, "With example"], [2, "No example"]];
+      $("exchips").innerHTML = items.map(([m, label]) => `
+        <button class="chip" data-m="${m}" aria-pressed="${m === exMode}">
+          ${label}<small>${n[m]}</small>
+        </button>`).join("");
     }
 
     function senseHtml(s) {
@@ -4208,7 +4237,7 @@
     function renderList() {
       query = $("q").value.trim().toLowerCase();
       const pattern = wildcardRegex(query);
-      results = D.filter((e) => inTab(e) && (!tier || e.t === tier) && matches(e, pattern));
+      results = D.filter((e) => inTab(e) && (!tier || e.t === tier) && exOk(e) && matches(e, pattern));
 
       // Plain search: put words that start with the query first.
       // Wildcard search keeps the usage order (most everyday first).
@@ -4233,6 +4262,15 @@
       const btn = ev.target.closest(".chip");
       if (!btn) return;
       tier = +btn.dataset.t;
+      renderChips();
+      renderList();
+      scrollTo(0, 0);
+    });
+
+    $("exchips").addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".chip");
+      if (!btn) return;
+      exMode = +btn.dataset.m;
       renderChips();
       renderList();
       scrollTo(0, 0);
