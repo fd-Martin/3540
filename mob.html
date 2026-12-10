@@ -115,7 +115,8 @@
     }
 
     #theme,
-    #sync {
+    #sync,
+    #hideBn {
       flex: none;
       width: 46px;
       height: 46px;
@@ -125,6 +126,21 @@
       background: var(--surface);
       border: 1px solid var(--line);
       border-radius: 10px;
+    }
+
+    #hideBn { font-size: 1.05rem; font-weight: 600; }
+
+    #hideBn[aria-pressed="true"] {
+      color: var(--on-accent);
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* Bangla meanings hidden: blurred until tapped, so you can test yourself. */
+    .hide-bn .bn:not(.shown) {
+      filter: blur(7px);
+      cursor: pointer;
+      user-select: none;
     }
 
     .chips {
@@ -189,6 +205,109 @@
       background: none;
       border: 0;
     }
+
+    /* ---------- Layout switcher ---------- */
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .seg button {
+      min-height: 36px;
+      padding: 0 12px;
+      font: inherit;
+      font-size: 0.85rem;
+      color: var(--ink);
+      background: var(--surface);
+      border: 0;
+    }
+
+    .seg button + button { border-left: 1px solid var(--line); }
+
+    .seg button[aria-pressed="true"] {
+      font-weight: 600;
+      color: var(--on-accent);
+      background: var(--accent);
+    }
+
+    /* ---------- Grid layout ---------- */
+    #list.layout-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .layout-grid .sechead,
+    .layout-grid .tierhead,
+    .layout-grid .empty { grid-column: 1 / -1; }
+
+    .tile {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      min-height: 88px;
+      padding: 8px 12px 10px;
+      overflow: hidden;
+      text-align: left;
+      font: inherit;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 5px solid var(--c);
+      border-radius: 10px;
+    }
+
+    .tile:active { background: var(--bg); }
+    .tile .r { align-self: flex-end; }
+    .tile .w { font-size: 1.15rem; overflow-wrap: anywhere; }
+    .tile .bn { font-size: 0.88rem; overflow-wrap: anywhere; }
+
+    @media (min-width: 560px) {
+      #list.layout-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    /* ---------- Cards (flashcard) layout ---------- */
+    .fc-count {
+      margin: 14px 2px 8px;
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .fc-card {
+      min-height: 50vh;
+      padding: 20px 18px;
+      cursor: pointer;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-top: 6px solid var(--c);
+      border-radius: 14px;
+      user-select: none;
+    }
+
+    .fc-front {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: calc(50vh - 40px);
+      text-align: center;
+    }
+
+    .fc-front .w { font-size: 2.5rem; overflow-wrap: anywhere; }
+    .fc-tier, .fc-hint { font-size: 0.8rem; color: var(--muted); }
+    .fc-hint { margin-top: 22px; }
+
+    .fc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .fc-head .w { font-size: 1.7rem; }
+    .fc-card .bn { font-size: 1.1rem; }
+
+    .fc-nav { display: flex; gap: 8px; margin-top: 10px; }
+    .fc-nav .btn { flex: 1; }
+    .fc-nav .btn:disabled { opacity: 0.4; }
 
     /* ---------- Word list ---------- */
     .sechead {
@@ -443,12 +562,18 @@
       <input id="q" type="search" enterkeyhint="search" autocomplete="off"
              autocapitalize="off" placeholder="Search · wildcards: re*  *ing  b?t"
              aria-label="Search">
+      <button id="hideBn" type="button" aria-pressed="false">বা</button>
       <button id="theme" type="button"></button>
       <button id="sync" type="button" aria-label="Move progress between devices">⇅</button>
     </div>
     <div class="chips" id="chips" role="group" aria-label="Usage tier"></div>
     <div class="meta">
       <span id="count"></span>
+      <div class="seg" id="layout" role="group" aria-label="Layout">
+        <button type="button" data-l="list">List</button>
+        <button type="button" data-l="grid">Grid</button>
+        <button type="button" data-l="cards">Cards</button>
+      </div>
       <button id="fold" type="button">Collapse all</button>
     </div>
   </header>
@@ -484,6 +609,11 @@
 
     <p id="syncMsg" role="status"></p>
     <div class="acts"><button class="btn" id="closeSync" type="button">Close</button></div>
+  </dialog>
+
+  <dialog id="wordBox" aria-labelledby="wbWord">
+    <div id="wordBody"></div>
+    <div class="acts"><button class="btn" id="closeWord" type="button">Close</button></div>
   </dialog>
 
   <nav class="tabs" id="tabs" role="tablist" aria-label="Word lists"></nav>
@@ -4094,6 +4224,11 @@
     let lastEx = -1;       // used to insert With/No example headings while appending
     let secCount = [0, 0]; // words with / without example in the current list
     let expanded = true;   // words open by default; the button above the list toggles all
+    let layout = "list";   // "list" | "grid" | "cards"
+    try { layout = localStorage.getItem("layout") || "list"; } catch (e) {}
+    if (!["list", "grid", "cards"].includes(layout)) layout = "list";
+    let fc = 0;            // position in `results` while in Cards layout
+    let flipped = false;   // Cards layout: is the back of the card showing?
 
     // Pre-build a lowercase search string for every word.
     D.forEach((e) => {
@@ -4105,6 +4240,34 @@
     const exOk = (e) => !exMode || (exMode === 1) === hasEx(e);
 
     const inTab = (e) => (tab === "learn" ? !status[e.r] : status[e.r] === tab);
+
+    /* ===== Hide / show Bangla meanings ===== */
+    let hideBn = false;
+    try { hideBn = localStorage.getItem("hideBn") === "1"; } catch (e) {}
+
+    function applyHideBn(on, persist) {
+      hideBn = on;
+      document.documentElement.classList.toggle("hide-bn", on);
+      $("hideBn").setAttribute("aria-pressed", on);
+      $("hideBn").setAttribute("aria-label", on ? "Show Bangla meanings" : "Hide Bangla meanings");
+      $("hideBn").title = on ? "Word meanings hidden: tap to show" : "Hide Bangla meanings";
+      // Forget individually revealed items whenever the switch is flipped.
+      document.querySelectorAll(".bn.shown").forEach((el) => el.classList.remove("shown"));
+      if (persist) {
+        try { localStorage.setItem("hideBn", on ? "1" : "0"); } catch (e) {}
+      }
+    }
+
+    $("hideBn").addEventListener("click", () => applyHideBn(!hideBn, true));
+
+    // A tap on a blurred Bangla meaning reveals just that one (and does nothing else).
+    function revealBangla(ev) {
+      const el = hideBn && ev.target.closest(".bn");
+      if (!el || el.classList.contains("shown")) return false;
+      ev.preventDefault();   // stops a row from folding or a tile/card from reacting
+      el.classList.add("shown");
+      return true;
+    }
 
     /* ===== Theme (day / night) ===== */
     function applyTheme(theme, persist) {
@@ -4182,14 +4345,19 @@
         </div>`;
     }
 
-    function rowHtml(e) {
-      const senses = e.s.map(senseHtml).join("") ||
-        '<div class="s"><p class="sbn">No definition in the source file.</p></div>';
-
-      const actions = ACTIONS[tab]
+    // Definitions plus the action buttons: shared by the list rows and the grid pop-up.
+    function actionsHtml() {
+      return ACTIONS[tab]
         .map(([a, label]) => `<button class="act" data-a="${a}">${label}</button>`)
         .join("") + '<button class="act" data-a="img">↓ Save as image</button>';
+    }
 
+    function sensesHtml(e) {
+      return e.s.map(senseHtml).join("") ||
+        '<div class="s"><p class="sbn">No definition in the source file.</p></div>';
+    }
+
+    function rowHtml(e) {
       return `
         <details style="--c:${TIER_COLOR[e.t]}" data-r="${e.r}"${expanded ? " open" : ""}>
           <summary>
@@ -4199,15 +4367,78 @@
             <span class="chev" aria-hidden="true">›</span>
           </summary>
           <div class="body">
-            ${senses}
-            <div class="acts">${actions}</div>
+            ${sensesHtml(e)}
+            <div class="acts">${actionsHtml()}</div>
           </div>
         </details>`;
     }
 
+    // Grid layout: a compact tile; tapping it opens the full entry in a pop-up.
+    function tileHtml(e) {
+      return `
+        <button class="tile" type="button" style="--c:${TIER_COLOR[e.t]}" data-r="${e.r}">
+          <span class="r">#${e.r}</span>
+          <span class="w">${esc(e.w)}</span>
+          <span class="bn">${esc(e.bn)}</span>
+        </button>`;
+    }
+
+    function openWord(rank) {
+      const e = D[rank - 1];
+      $("wordBody").innerHTML = `
+        <div data-r="${e.r}" style="--c:${TIER_COLOR[e.t]}">
+          <h2 id="wbWord">${esc(e.w)}</h2>
+          <p>#${e.r} · ${TIERS[e.t][0]}</p>
+          ${e.bn ? `<p class="bn">${esc(e.bn)}</p>` : ""}
+          ${sensesHtml(e)}
+          <div class="acts">${actionsHtml()}</div>
+        </div>`;
+      $("wordBox").showModal();
+    }
+
+    // Cards layout: one word at a time. Tap the card to flip it, swipe or use the buttons to move.
+    function renderFlash() {
+      if (!results.length) {
+        $("list").innerHTML = `<p class="empty">${EMPTY[tab]}</p>`;
+        return;
+      }
+      fc = Math.max(0, Math.min(fc, results.length - 1));
+      const e = results[fc];
+
+      const face = flipped
+        ? `<div class="fc-head"><span class="w">${esc(e.w)}</span><span class="r">#${e.r}</span></div>
+           ${e.bn ? `<p class="bn">${esc(e.bn)}</p>` : ""}
+           ${sensesHtml(e)}`
+        : `<div class="fc-front">
+             <span class="fc-tier">${TIERS[e.t][0]} · #${e.r}</span>
+             <span class="w">${esc(e.w)}</span>
+             <span class="fc-hint">Tap to see the meaning</span>
+           </div>`;
+
+      $("list").innerHTML = `
+        <div data-r="${e.r}" style="--c:${TIER_COLOR[e.t]}">
+          <div class="fc-count">${fc + 1} / ${results.length}</div>
+          <div class="fc-card" role="button" tabindex="0"
+               aria-label="${flipped ? "Show the word" : "Show the meaning"}">${face}</div>
+          <div class="fc-nav">
+            <button class="btn" type="button" data-nav="-1"${fc === 0 ? " disabled" : ""}>‹ Previous</button>
+            <button class="btn" type="button" data-nav="1"${fc >= results.length - 1 ? " disabled" : ""}>Next ›</button>
+          </div>
+          <div class="acts">${actionsHtml()}</div>
+        </div>`;
+    }
+
+    function goCard(dir) {
+      const next = fc + dir;
+      if (layout !== "cards" || next < 0 || next >= results.length) return;
+      fc = next;
+      flipped = false;
+      renderFlash();
+    }
+
     // Append the next batch of words to the list.
     function showMore() {
-      if (shown >= results.length) return;
+      if (layout === "cards" || shown >= results.length) return;
 
       let html = "";
       results.slice(shown, shown + PAGE).forEach((e) => {
@@ -4227,7 +4458,7 @@
               ${TIERS[e.t][0]}<p>${TIERS[e.t][1]}</p>
             </div>`;
         }
-        html += rowHtml(e);
+        html += layout === "grid" ? tileHtml(e) : rowHtml(e);
       });
 
       shown = Math.min(shown + PAGE, results.length);
@@ -4274,11 +4505,18 @@
       results.forEach((e) => { secCount[+hasEx(e)]++; });
 
       $("count").textContent = results.length + " words";
-      $("list").innerHTML = results.length ? "" : `<p class="empty">${EMPTY[tab]}</p>`;
+      $("list").className = "layout-" + layout;
       $("end").textContent = "";
       shown = 0;
       lastTier = 0;
       lastEx = -1;
+      if (layout === "cards") {
+        fc = 0;
+        flipped = false;
+        renderFlash();
+        return;
+      }
+      $("list").innerHTML = results.length ? "" : `<p class="empty">${EMPTY[tab]}</p>`;
       showMore();
     }
 
@@ -4309,13 +4547,48 @@
       scrollTo(0, 0);
     });
 
-    // Move a word between lists without re-rendering (keeps scroll position).
-    $("list").addEventListener("click", (ev) => {
-      const btn = ev.target.closest(".act");
-      if (!btn) return;
+    // Take a word out of the current list without re-rendering (keeps scroll position).
+    function removeEntry(rank) {
+      const i = results.findIndex((x) => x.r === rank);
+      if (i > -1) {
+        results.splice(i, 1);
+        if (i < shown) shown--;
+      }
 
-      const card = btn.closest("details");
-      const rank = +card.dataset.r;
+      if (layout === "cards") {
+        flipped = false;
+        renderFlash(); // the next word slides into the same position
+      } else {
+        // Remove the card or tile, and its headings if they are now empty.
+        const el = $("list").querySelector(`[data-r="${rank}"]`);
+        if (el) {
+          const isHead = (n) => n && (n.classList.contains("tierhead") || n.classList.contains("sechead"));
+          const prev = el.previousElementSibling;
+          const next = el.nextElementSibling;
+          el.remove();
+          if (prev && prev.classList.contains("tierhead") && (!next || isHead(next))) {
+            const before = prev.previousElementSibling;
+            prev.remove();
+            // A section heading left with nothing under it goes too.
+            if (before && before.classList.contains("sechead") && (!next || isHead(next))) {
+              before.remove();
+            }
+          }
+        }
+        if (!results.length) {
+          $("list").innerHTML = `<p class="empty">${EMPTY[tab]}</p>`;
+          $("end").textContent = "";
+        }
+      }
+
+      $("count").textContent = results.length + " words";
+      renderTabs();
+      renderChips();
+    }
+
+    // One of the buttons inside an entry (list row, grid pop-up or flashcard) was tapped.
+    function handleAct(btn) {
+      const rank = +btn.closest("[data-r]").dataset.r;
 
       if (btn.dataset.a === "img") {
         saveImage(rank);
@@ -4328,33 +4601,75 @@
       else status[rank] = btn.dataset.a;
       saveStatus();
 
-      // Remove the card, and its tier heading if that heading is now empty.
-      const isHead = (el) => el && (el.classList.contains("tierhead") || el.classList.contains("sechead"));
-      const prev = card.previousElementSibling;
-      const next = card.nextElementSibling;
-      card.remove();
-      if (prev && prev.classList.contains("tierhead") && (!next || isHead(next))) {
-        const before = prev.previousElementSibling;
-        prev.remove();
-        // A section heading left with nothing under it goes too.
-        if (before && before.classList.contains("sechead") && (!next || isHead(next))) {
-          before.remove();
-        }
-      }
+      if ($("wordBox").open) $("wordBox").close();
+      removeEntry(rank);
+    }
 
-      const i = results.findIndex((x) => x.r === rank);
-      if (i > -1) {
-        results.splice(i, 1);
-        if (i < shown) shown--;
-      }
+    $("list").addEventListener("click", (ev) => {
+      if (revealBangla(ev)) return;
 
-      $("count").textContent = results.length + " words";
-      renderTabs();
-      renderChips();
-      if (!results.length) {
-        $("list").innerHTML = `<p class="empty">${EMPTY[tab]}</p>`;
-        $("end").textContent = "";
+      const tile = ev.target.closest(".tile");
+      if (tile) { openWord(+tile.dataset.r); return; }
+
+      const nav = ev.target.closest("[data-nav]");
+      if (nav) { goCard(+nav.dataset.nav); return; }
+
+      if (ev.target.closest(".fc-card")) { flipped = !flipped; renderFlash(); return; }
+
+      const btn = ev.target.closest(".act");
+      if (btn) handleAct(btn);
+    });
+
+    $("wordBody").addEventListener("click", (ev) => {
+      if (revealBangla(ev)) return;
+      const btn = ev.target.closest(".act");
+      if (btn) handleAct(btn);
+    });
+
+    $("closeWord").addEventListener("click", () => $("wordBox").close());
+
+    // Cards layout: Enter/Space flips, arrow keys move; swipe left/right on a phone.
+    addEventListener("keydown", (ev) => {
+      if (layout !== "cards" || $("wordBox").open || ev.target.closest("input, textarea, dialog")) return;
+      if (ev.key === "ArrowRight") goCard(1);
+      else if (ev.key === "ArrowLeft") goCard(-1);
+      else if ((ev.key === "Enter" || ev.key === " ") && ev.target.classList.contains("fc-card")) {
+        ev.preventDefault();
+        flipped = !flipped;
+        renderFlash();
+        $("list").querySelector(".fc-card").focus();
       }
+    });
+
+    let swipeX = null;
+    $("list").addEventListener("touchstart", (ev) => {
+      swipeX = layout === "cards" && ev.touches.length === 1 ? ev.touches[0].clientX : null;
+    }, { passive: true });
+    $("list").addEventListener("touchend", (ev) => {
+      if (swipeX === null) return;
+      const dx = ev.changedTouches[0].clientX - swipeX;
+      swipeX = null;
+      if (Math.abs(dx) > 70) goCard(dx < 0 ? 1 : -1);
+    }, { passive: true });
+
+    /* ----- Layout switcher ----- */
+    function applyLayout(next, persist) {
+      layout = next;
+      document.querySelectorAll("#layout button").forEach((b) => {
+        b.setAttribute("aria-pressed", b.dataset.l === layout);
+      });
+      $("fold").hidden = layout !== "list"; // only the list has open/closed words
+      if (persist) {
+        try { localStorage.setItem("layout", layout); } catch (e) {}
+      }
+    }
+
+    $("layout").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button");
+      if (!btn || btn.dataset.l === layout) return;
+      applyLayout(btn.dataset.l, true);
+      renderList();
+      scrollTo(0, 0);
     });
 
     // Expand or collapse every word currently in the list.
@@ -4622,6 +4937,8 @@
 
     /* ===== Start ===== */
     applyTheme(document.documentElement.dataset.theme, false);
+    applyLayout(layout, false);
+    applyHideBn(hideBn, false);
     renderTabs();
     renderChips();
     renderList();
