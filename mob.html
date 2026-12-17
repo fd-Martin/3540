@@ -448,6 +448,21 @@
       border-color: var(--accent);
     }
 
+    .act[data-a="d"],
+    .btn.danger {
+      color: #b3261e;
+      background: var(--surface);
+      border: 1px solid #b3261e;
+    }
+
+    :root[data-theme="dark"] .act[data-a="d"],
+    :root[data-theme="dark"] .btn.danger {
+      color: #ff8a80;
+      border-color: #ff8a80;
+    }
+
+    .btn:disabled { opacity: 0.45; }
+
     .act[data-a="u"],
     .act[data-a="x"],
     .act[data-a="img"] {
@@ -582,7 +597,7 @@
   <div id="end"></div>
 
   <dialog id="syncBox" aria-labelledby="syncTitle">
-    <h2 id="syncTitle">Move progress between devices</h2>
+    <h2 id="syncTitle">Progress</h2>
     <p>Your marks are saved only in this browser. To use them on another device,
        copy the code below there and paste it into "Onto this device".</p>
 
@@ -607,6 +622,15 @@
     <p>Merge adds the code's marks to this device (the code wins if both differ).
        Replace makes this device match the code exactly.</p>
 
+    <h3>Reset on this device</h3>
+    <div class="acts">
+      <button class="btn" id="resetList" type="button"></button>
+      <button class="btn" id="restoreDeleted" type="button"></button>
+      <button class="btn danger" id="resetAll" type="button">Reset everything</button>
+    </div>
+    <p>Reset moves the words of the open list back to “To learn”. Restore brings back deleted words.
+       Reset everything clears every mark and restores every deleted word.</p>
+
     <p id="syncMsg" role="status"></p>
     <div class="acts"><button class="btn" id="closeSync" type="button">Close</button></div>
   </dialog>
@@ -614,6 +638,14 @@
   <dialog id="wordBox" aria-labelledby="wbWord">
     <div id="wordBody"></div>
     <div class="acts"><button class="btn" id="closeWord" type="button">Close</button></div>
+  </dialog>
+
+  <dialog id="askBox" aria-labelledby="askMsg">
+    <p id="askMsg"></p>
+    <div class="acts">
+      <button class="btn danger" id="askOk" type="button">OK</button>
+      <button class="btn" id="askNo" type="button">Cancel</button>
+    </div>
   </dialog>
 
   <nav class="tabs" id="tabs" role="tablist" aria-label="Word lists"></nav>
@@ -4183,10 +4215,10 @@
 
     // Buttons shown inside an opened word, per tab. a = new status ("x" = back to learn list).
     const ACTIONS = {
-      learn: [["l", "✓ Learned"], ["c", "✓✓ Confirmed"], ["u", "Not important"]],
-      l: [["c", "✓✓ Confirmed"], ["x", "Back to learn list"]],
-      c: [["l", "Back to Learned"], ["x", "Back to learn list"]],
-      u: [["x", "Move back to learn list"]]
+      learn: [["l", "✓ Learned"], ["c", "✓✓ Confirmed"], ["u", "Not important"], ["d", "🗑 Delete word"]],
+      l: [["c", "✓✓ Confirmed"], ["x", "Back to learn list"], ["d", "🗑 Delete word"]],
+      c: [["l", "Back to Learned"], ["x", "Back to learn list"], ["d", "🗑 Delete word"]],
+      u: [["x", "Move back to learn list"], ["d", "🗑 Delete word"]]
     };
 
     const EMPTY = {
@@ -4205,7 +4237,7 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => HTML_ESCAPES[c]);
 
     /* ===== State =====
-       status maps rank -> "l" (learned), "c" (confirmed) or "u" (unimportant).
+       status maps rank -> "l" (learned), "c" (confirmed), "u" (unimportant) or "d" (deleted).
        A rank with no entry belongs to the "To learn" list.                  */
     let status = {};
     try { status = JSON.parse(localStorage.getItem("status2") || "{}"); } catch (e) {}
@@ -4240,6 +4272,22 @@
     const exOk = (e) => !exMode || (exMode === 1) === hasEx(e);
 
     const inTab = (e) => (tab === "learn" ? !status[e.r] : status[e.r] === tab);
+
+    /* ===== In-page confirmation =====
+       Not window.confirm(): phones and in-app viewers often block that pop-up,
+       which would make the buttons look dead. */
+    function askConfirm(message, okLabel) {
+      return new Promise((resolve) => {
+        const box = $("askBox");
+        let answer = false;
+        $("askMsg").textContent = message;
+        $("askOk").textContent = okLabel || "OK";
+        $("askOk").onclick = () => { answer = true; box.close(); };
+        $("askNo").onclick = () => box.close();
+        box.onclose = () => resolve(answer); // also fires on Esc / back
+        box.showModal();
+      });
+    }
 
     /* ===== Hide / show Bangla meanings ===== */
     let hideBn = false;
@@ -4296,7 +4344,7 @@
     /* ===== Rendering ===== */
     function renderTabs() {
       const n = { learn: 0, l: 0, c: 0, u: 0 };
-      D.forEach((e) => { n[status[e.r] || "learn"]++; });
+      D.forEach((e) => { if (status[e.r] !== "d") n[status[e.r] || "learn"]++; });
 
       $("tabs").innerHTML = TABS.map(([key, label]) => `
         <button class="tab" role="tab" data-k="${key}" aria-selected="${key === tab}">
@@ -4587,7 +4635,7 @@
     }
 
     // One of the buttons inside an entry (list row, grid pop-up or flashcard) was tapped.
-    function handleAct(btn) {
+    async function handleAct(btn) {
       const rank = +btn.closest("[data-r]").dataset.r;
 
       if (btn.dataset.a === "img") {
@@ -4596,6 +4644,9 @@
         setTimeout(() => { btn.textContent = "↓ Save as image"; }, 1500);
         return;
       }
+
+      if (btn.dataset.a === "d" &&
+          !(await askConfirm("Delete this word? You can bring deleted words back from ⇅ → Reset.", "Delete"))) return;
 
       if (btn.dataset.a === "x") delete status[rank];
       else status[rank] = btn.dataset.a;
@@ -4836,7 +4887,7 @@
     }
 
     function encodeProgress() {
-      const groups = { l: [], c: [], u: [] };
+      const groups = { l: [], c: [], u: [], d: [] };
       Object.keys(status).map(Number).sort((a, b) => a - b).forEach((r) => {
         if (groups[status[r]]) groups[status[r]].push(r);
       });
@@ -4853,7 +4904,7 @@
       const map = {};
       parts.slice(1).forEach((part) => {
         const [key, list] = part.split("=");
-        if (!["l", "c", "u"].includes(key) || !list) throw new Error("The code looks damaged.");
+        if (!["l", "c", "u", "d"].includes(key) || !list) throw new Error("The code looks damaged.");
         list.split(",").forEach((token) => {
           const [from, to] = token.split("-").map(Number);
           const end = to === undefined ? from : to;
@@ -4865,9 +4916,9 @@
     }
 
     function summary() {
-      const n = { l: 0, c: 0, u: 0 };
+      const n = { l: 0, c: 0, u: 0, d: 0 };
       Object.values(status).forEach((v) => { if (n[v] !== undefined) n[v]++; });
-      return `Learned ${n.l} · Confirmed ${n.c} · Unimportant ${n.u}`;
+      return `Learned ${n.l} · Confirmed ${n.c} · Unimportant ${n.u} · Deleted ${n.d}`;
     }
 
     function refreshAll() {
@@ -4876,7 +4927,7 @@
       renderList();
     }
 
-    function applyCode(replaceAll) {
+    async function applyCode(replaceAll) {
       let incoming;
       try {
         incoming = decodeProgress($("inCode").value);
@@ -4884,17 +4935,62 @@
         $("syncMsg").textContent = err.message;
         return;
       }
-      if (replaceAll && !confirm("Replace all marks on this device with the code?")) return;
+      if (replaceAll && !(await askConfirm("Replace all marks on this device with the code?", "Replace"))) return;
 
       status = replaceAll ? incoming : Object.assign({}, status, incoming);
       saveStatus();
       refreshAll();
       $("outCode").value = encodeProgress();
       $("inCode").value = "";
+      updateResetButtons();
       $("syncMsg").textContent = (replaceAll ? "Replaced. " : "Merged. ") + summary();
     }
 
+    /* ===== Reset ===== */
+    const countStatus = (s) => Object.values(status).filter((v) => v === s).length;
+
+    function updateResetButtons() {
+      const open = TABS.find(([k]) => k === tab)[1];
+      const nList = tab === "learn" ? 0 : countStatus(tab);
+      const nDel = countStatus("d");
+      $("resetList").textContent = tab === "learn" ? "Reset open list" : `Reset “${open}” (${nList})`;
+      $("resetList").disabled = nList === 0;
+      $("restoreDeleted").textContent = `Restore deleted (${nDel})`;
+      $("restoreDeleted").disabled = nDel === 0;
+      $("resetAll").disabled = Object.keys(status).length === 0;
+    }
+
+    function afterReset(message) {
+      saveStatus();
+      refreshAll();
+      $("outCode").value = encodeProgress();
+      updateResetButtons();
+      $("syncMsg").textContent = message + " " + summary();
+    }
+
+    $("resetList").addEventListener("click", async () => {
+      const ranks = Object.keys(status).filter((r) => status[r] === tab);
+      if (!ranks.length ||
+          !(await askConfirm(`Move ${ranks.length} words back to the To learn list?`, "Reset"))) return;
+      ranks.forEach((r) => delete status[r]);
+      afterReset("List reset.");
+    });
+
+    $("restoreDeleted").addEventListener("click", () => {
+      const ranks = Object.keys(status).filter((r) => status[r] === "d");
+      if (!ranks.length) return;
+      ranks.forEach((r) => delete status[r]);
+      afterReset(`Restored ${ranks.length} words to the To learn list.`);
+    });
+
+    $("resetAll").addEventListener("click", async () => {
+      if (!(await askConfirm("Clear every mark and restore every deleted word on this device? This cannot be undone.", "Reset everything"))) return;
+      status = {};
+      afterReset("Everything reset.");
+    });
+
     $("sync").addEventListener("click", () => {
+      updateResetButtons();
       $("outCode").value = encodeProgress();
       $("syncMsg").textContent = "This device: " + summary();
       $("syncBox").showModal();
